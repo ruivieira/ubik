@@ -1,0 +1,4 @@
+# Pin the toolchain so every rustup-managed environment (CI runners included)
+# builds with the same stable release; bump the channel with each Rust release.
+[toolchain]
+channel = "1.100.1"

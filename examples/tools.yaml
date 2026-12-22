@@ -1,6 +1,6 @@
-# Managed by ubik-mcp.
+# Managed by ubik.
 # Edit by hand, or register tools with the add syntax:
-#   ubik-mcp tool add NAME --description "..." --command '...' --param p "desc" --required p
+#   ubik tool add NAME --description "..." --command '...' --param p "desc" --required p
 # The server rewrites this file whenever tools are registered through it.
 location: ./scripts
 tools:

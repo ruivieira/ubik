@@ -3,10 +3,12 @@
 //! plus one built-in meta-tool `tool` that registers or removes tools using
 //! the tool-add syntax and persists the change to the YAML config.
 
-use crate::config::Config;
+use crate::config::{Config, ToolDef};
+use crate::crush;
 use crate::tool_syntax::{self, ToolCommand};
 use crate::executor;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
@@ -33,12 +35,52 @@ Supported flags: --description, --param NAME DESC, --required NAME, --command, \
 pub struct Registry {
     pub config: Config,
     pub path: PathBuf,
+    /// Tools read from the crush config (see `crush.rs`), live and
+    /// read-only: `save` never writes them.
+    pub crush_tools: BTreeMap<String, ToolDef>,
+    /// Where the crush tools came from, for reports.
+    pub crush_path: PathBuf,
 }
 
 impl Registry {
     pub fn load(path: PathBuf) -> Result<Registry, String> {
         let config = Config::load(&path)?;
-        Ok(Registry { config, path })
+        // Crush tools, read live and never written back: the config's
+        // `crush_config:` key overrides crush's default location. A missing
+        // file contributes nothing; a malformed one is reported on stderr
+        // and skipped, never blocking the config's own tools.
+        let crush_path = match config.crush_config.as_deref() {
+            Some(p) => PathBuf::from(p),
+            None => crush::default_crush_config_path(),
+        };
+        let mut crush_tools = BTreeMap::new();
+        if let Ok(text) = std::fs::read_to_string(&crush_path) {
+            match serde_json::from_str::<serde_json::Value>(&text) {
+                Err(e) => {
+                    eprintln!(
+                        "ubik: ignoring {}: not valid JSON: {e}",
+                        crush_path.display()
+                    );
+                }
+                Ok(crush) => {
+                    let parsed = crush::parse(&crush, &config.tools);
+                    for (name, reason) in &parsed.skipped {
+                        eprintln!("ubik: skipping crush tool '{name}': {reason}");
+                    }
+                    crush_tools = parsed.tools;
+                }
+            }
+        }
+        Ok(Registry { config, path, crush_tools, crush_path })
+    }
+
+    /// Look a tool up by name: the config's own definition wins over the
+    /// crush one.
+    pub fn tool_def(&self, name: &str) -> Option<&ToolDef> {
+        self.config
+            .tools
+            .get(name)
+            .or_else(|| self.crush_tools.get(name))
     }
 
     pub fn cfg_dir(&self) -> PathBuf {
@@ -80,6 +122,18 @@ impl Registry {
                 })
             })
             .collect();
+        let crush: Vec<Value> = self
+            .crush_tools
+            .iter()
+            .map(|(name, def)| {
+                json!({
+                    "name": name,
+                    "description": def.description,
+                    "inputSchema": def.input_schema(),
+                })
+            })
+            .collect();
+        tools.extend(crush);
         tools.push(self.meta_tool());
         json!({ "tools": tools })
     }
@@ -100,7 +154,7 @@ impl Registry {
             return self.register(&args);
         }
 
-        match self.config.tools.get(name) {
+        match self.tool_def(name) {
             Some(def) => {
                 let outcome = executor::run(def, name, &args, &self.config, &self.cfg_dir());
                 call_result(&outcome.text, outcome.is_error)
@@ -240,6 +294,13 @@ pub fn serve(path: PathBuf) -> Result<(), String> {
         registry.config.tools.len(),
         path.display()
     );
+    if !registry.crush_tools.is_empty() {
+        eprintln!(
+            "plus {} tool(s) read from {}",
+            registry.crush_tools.len(),
+            registry.crush_path.display()
+        );
+    }
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -262,11 +323,81 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ubik-test-{}-{}", tag, std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tools.yaml");
+        // Point crush loading at a nonexistent file so the tests are
+        // deterministic whatever is installed on the machine.
+        std::fs::write(
+            &path,
+            format!("crush_config: {}\n", dir.join("no-crush.json").display()),
+        )
+        .unwrap();
         (Registry::load(path.clone()).unwrap(), dir)
     }
 
     fn parse_response(s: &str) -> Value {
         serde_json::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn crush_tools_are_used_live_and_never_written() {
+        let dir = std::env::temp_dir().join(format!("ubik-test-crush-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let crush_path = dir.join("crush.json");
+        std::fs::write(
+            &crush_path,
+            r#"{
+                "custom_tools": {
+                    "crush_greet": {
+                        "description": "Greet someone",
+                        "command": "echo crush-hello",
+                        "params": {"name": "Who to greet"},
+                        "required": ["name"]
+                    },
+                    "greet": {
+                        "description": "Crush's greet",
+                        "command": "echo from-crush"
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+        // The config defines its own `greet`, which must win over crush's.
+        let config_path = dir.join("tools.yaml");
+        std::fs::write(
+            &config_path,
+            format!(
+                "crush_config: {}\ntools:\n  greet:\n    description: Config's own greet\n    command: echo from-config\n",
+                crush_path.display()
+            ),
+        )
+        .unwrap();
+
+        let mut reg = Registry::load(config_path.clone()).unwrap();
+        // Both tools are listed, alongside the meta-tool.
+        let names: Vec<String> = reg
+            .tools_list()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect();
+        assert!(names.contains(&"crush_greet".to_string()));
+        assert!(names.contains(&"greet".to_string()));
+        // The config's definition wins the clash.
+        let resp = reg.handle_call(&json!({"name": "greet", "arguments": {}}));
+        assert_eq!(resp["content"][0]["text"], "from-config\n");
+        // A crush-only tool runs.
+        let resp = reg.handle_call(&json!({"name": "crush_greet", "arguments": {}}));
+        assert_eq!(resp["content"][0]["text"], "crush-hello\n");
+        // Saving the config never persists crush tools.
+        reg.config.save(&config_path).unwrap();
+        let saved = std::fs::read_to_string(&config_path).unwrap();
+        assert!(!saved.contains("crush_greet"));
+        assert!(!saved.contains("from-crush"));
+        // The crush file is read live: removing it removes the tool.
+        std::fs::remove_file(&crush_path).unwrap();
+        let reg2 = Registry::load(config_path).unwrap();
+        assert!(reg2.tool_def("crush_greet").is_none());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

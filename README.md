@@ -116,6 +116,32 @@ top-level properties still become shell variables). The flags
 `--skip-permission`, `--disabled`, `--title` and `--summary` are accepted
 and ignored.
 
+## Crush tool definitions, used directly
+
+[Crush](https://github.com/charmbracelet/crush) keeps custom tools in its JSON
+config (`crush.json`, usually `~/.config/crush/crush.json`) under
+`custom_tools`, written by `tool add` in its plugin scripts. ubik reads that
+file live, alongside its own config: `serve`, `tool list` and `run` see
+crush tools with no import step, and a tool registered in crush is
+immediately usable here too.
+
+The crush file is never written to — registering or removing tools still
+only rewrites the ubik config — and a name defined in both keeps the ubik
+definition. Imported fields carry over as-is: description, command, params
+(with crush's `required` list folded into the param definitions), full JSON
+schemas, timeout and env; crush-only keys (`actions`, `source`, `title`,
+`summary`, `skip_permission`) have no ubik equivalent and are ignored.
+Disabled tools and tools whose behaviour only exists through crush `actions`
+are skipped with a reason on stderr. A missing crush.json contributes
+nothing, and a malformed one is reported and skipped, never blocking the
+config's own tools.
+
+Point at a different crush config with `crush_config:` in the ubik config:
+
+```yaml
+crush_config: ~/project/crush.json
+```
+
 ## Running a tool from the shell
 
 `run` invokes a registered tool directly, with the same executor and the

@@ -318,6 +318,7 @@ mod tests {
         let config = Config {
             location: Some(dir.to_string_lossy().into()),
             workdir: None,
+            crush_config: None,
             tools: BTreeMap::new(),
         };
         let mut args = Map::new();

@@ -1,0 +1,28 @@
+# Managed by ubik-mcp.
+# Edit by hand, or register tools with the add syntax:
+#   ubik-mcp tool add NAME --description "..." --command '...' --param p "desc" --required p
+# The server rewrites this file whenever tools are registered through it.
+location: ./scripts
+tools:
+  hello:
+    description: Say hello to someone
+    script: hello.sh
+    params:
+      name:
+        description: Who to greet
+        type: string
+        required: true
+  greet_python:
+    description: Greet someone from Python, reading the JSON input from stdin
+    script: greet.py
+    params:
+      name: Who to greet
+  disk_usage:
+    description: Show disk usage for a path
+    command: df -h "${path:-/}"
+    timeout: 30
+    params:
+      path:
+        description: Path to inspect; defaults to /
+        type: string
+        required: false

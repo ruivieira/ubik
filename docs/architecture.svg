@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700" font-family="JetBrains Mono, Menlo, Consolas, monospace">
+  <defs>
+    <marker id="arrowOrange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d65d0e"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#458588"/>
+    </marker>
+    <marker id="arrowPurple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b16286"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#98971a"/>
+    </marker>
+  </defs>
+
+  <!-- connections (drawn early so they render behind the boxes) -->
+  <!-- MCP client <-> server: JSON-RPC over stdio (horizontal) -->
+  <line x1="230" y1="180" x2="316" y2="180" stroke="#d65d0e" stroke-width="1" marker-start="url(#arrowOrange)" marker-end="url(#arrowOrange)"/>
+  <text x="273" y="168" text-anchor="middle" font-size="8" fill="#d65d0e">JSON-RPC &#183; stdio</text>
+
+  <!-- CLI -> server (horizontal) -->
+  <line x1="230" y1="320" x2="316" y2="320" stroke="#d65d0e" stroke-width="1" marker-end="url(#arrowOrange)"/>
+  <text x="273" y="308" text-anchor="middle" font-size="8" fill="#d65d0e">tool add / run</text>
+
+  <!-- server <-> tools.json: load / save -->
+  <line x1="630" y1="170" x2="746" y2="170" stroke="#b16286" stroke-width="1" marker-start="url(#arrowPurple)" marker-end="url(#arrowPurple)"/>
+  <text x="688" y="158" text-anchor="middle" font-size="8" fill="#b16286">load / save</text>
+
+  <!-- server -> executor: tools/call -->
+  <line x1="475" y1="380" x2="475" y2="426" stroke="#458588" stroke-width="1" marker-end="url(#arrowBlue)"/>
+  <text x="483" y="407" font-size="8" fill="#458588">tools/call</text>
+
+  <!-- executor -> hello: example call 1 (vertical) -->
+  <line x1="445" y1="494" x2="445" y2="552" stroke="#98971a" stroke-width="1" marker-end="url(#arrowGreen)"/>
+  <text x="453" y="528" font-size="8" fill="#98971a">name=World</text>
+
+  <!-- executor -> disk_usage: example call 2 (vertical, parallel) -->
+  <line x1="755" y1="494" x2="755" y2="552" stroke="#98971a" stroke-width="1" marker-end="url(#arrowGreen)"/>
+  <text x="763" y="528" font-size="8" fill="#98971a">path=/var</text>
+
+  <!-- MCP client -->
+  <g>
+    <rect x="40" y="140" width="190" height="80" rx="6" fill="rgba(214, 93, 14, 0.08)" stroke="#d65d0e" stroke-width="1"/>
+    <text x="135" y="168" text-anchor="middle" font-size="12" fill="#d65d0e">MCP client</text>
+    <text x="135" y="186" text-anchor="middle" font-size="9" fill="#928374">agent / IDE / script</text>
+    <text x="135" y="200" text-anchor="middle" font-size="8" fill="#928374">initialize &#183; tools/list</text>
+  </g>
+
+  <!-- ubik CLI (aligned below the client, same column) -->
+  <g>
+    <rect x="40" y="280" width="190" height="80" rx="6" fill="rgba(214, 93, 14, 0.08)" stroke="#d65d0e" stroke-width="1"/>
+    <text x="135" y="308" text-anchor="middle" font-size="12" fill="#d65d0e">ubik CLI</text>
+    <text x="135" y="326" text-anchor="middle" font-size="9" fill="#928374">tool add / remove / list</text>
+    <text x="135" y="340" text-anchor="middle" font-size="8" fill="#928374">run NAME key=value</text>
+  </g>
+
+  <!-- ubik server -->
+  <g>
+    <rect x="320" y="110" width="310" height="270" rx="6" fill="rgba(69, 133, 136, 0.08)" stroke="#458588" stroke-width="1"/>
+    <text x="475" y="138" text-anchor="middle" font-size="12" fill="#458588">ubik serve</text>
+    <text x="475" y="156" text-anchor="middle" font-size="9" fill="#928374">MCP stdio server</text>
+    <text x="475" y="172" text-anchor="middle" font-size="8" fill="#928374">JSON-RPC 2.0 &#183; protocol 2024-11-05</text>
+    <text x="475" y="194" text-anchor="middle" font-size="8" fill="#928374">initialize &#183; ping &#183; tools/list &#183; tools/call</text>
+    <line x1="345" y1="210" x2="605" y2="210" stroke="#928374" stroke-width="1" opacity="0.4"/>
+    <text x="475" y="234" text-anchor="middle" font-size="9" fill="#928374">Registry</text>
+    <text x="475" y="250" text-anchor="middle" font-size="8" fill="#928374">hidden tools skipped</text>
+    <text x="475" y="278" text-anchor="middle" font-size="9" fill="#928374">meta-tool `tool`</text>
+    <text x="475" y="294" text-anchor="middle" font-size="8" fill="#928374">add / remove via tools/call,</text>
+    <text x="475" y="308" text-anchor="middle" font-size="8" fill="#928374">persisted immediately</text>
+  </g>
+
+  <!-- tools.json -->
+  <g>
+    <rect x="750" y="130" width="200" height="130" rx="6" fill="rgba(177, 98, 134, 0.08)" stroke="#b16286" stroke-width="1"/>
+    <text x="850" y="158" text-anchor="middle" font-size="12" fill="#b16286">tools.json</text>
+    <text x="850" y="176" text-anchor="middle" font-size="9" fill="#928374">Crush custom_tools schema</text>
+    <text x="850" y="202" text-anchor="middle" font-size="8" fill="#928374">command / script</text>
+    <text x="850" y="216" text-anchor="middle" font-size="8" fill="#928374">params &#183; required &#183; env</text>
+    <text x="850" y="230" text-anchor="middle" font-size="8" fill="#928374">timeout &#183; schema</text>
+    <text x="850" y="248" text-anchor="middle" font-size="8" fill="#928374">disabled: true hides a tool</text>
+  </g>
+
+  <!-- executor -->
+  <g>
+    <rect x="340" y="430" width="520" height="64" rx="6" fill="rgba(69, 133, 136, 0.08)" stroke="#458588" stroke-width="1"/>
+    <text x="600" y="452" text-anchor="middle" font-size="12" fill="#458588">executor</text>
+    <text x="600" y="472" text-anchor="middle" font-size="8" fill="#928374">params &#8594; env vars &#183; JSON input on stdin &#183; timeout kills process group</text>
+  </g>
+
+  <!-- example tool 1: hello (script) -->
+  <g>
+    <rect x="300" y="556" width="290" height="100" rx="6" fill="rgba(152, 151, 26, 0.08)" stroke="#98971a" stroke-width="1"/>
+    <text x="445" y="584" text-anchor="middle" font-size="12" fill="#98971a">hello &#8212; script</text>
+    <text x="445" y="602" text-anchor="middle" font-size="9" fill="#928374">scripts/hello.sh &#8594; bash</text>
+    <text x="445" y="622" text-anchor="middle" font-size="8" fill="#98971a">tools/call: hello name=World</text>
+    <text x="445" y="642" text-anchor="middle" font-size="8" fill="#928374">$name env var &#183; stdout is the result</text>
+  </g>
+
+  <!-- example tool 2: disk_usage (command) -->
+  <g>
+    <rect x="610" y="556" width="290" height="100" rx="6" fill="rgba(152, 151, 26, 0.08)" stroke="#98971a" stroke-width="1"/>
+    <text x="755" y="584" text-anchor="middle" font-size="12" fill="#98971a">disk_usage &#8212; command</text>
+    <text x="755" y="602" text-anchor="middle" font-size="9" fill="#928374">df -h "${path:-/}"</text>
+    <text x="755" y="622" text-anchor="middle" font-size="8" fill="#98971a">tools/call: disk_usage path=/var</text>
+    <text x="755" y="642" text-anchor="middle" font-size="8" fill="#928374">timeout 30s &#183; stdout is the result</text>
+  </g>
+
+  <!-- legend -->
+  <g>
+    <rect x="40" y="440" width="14" height="14" rx="3" fill="rgba(214, 93, 14, 0.08)" stroke="#d65d0e" stroke-width="1"/>
+    <text x="62" y="451" font-size="8" fill="#928374">client / CLI</text>
+    <rect x="40" y="464" width="14" height="14" rx="3" fill="rgba(69, 133, 136, 0.08)" stroke="#458588" stroke-width="1"/>
+    <text x="62" y="475" font-size="8" fill="#928374">server / executor</text>
+    <rect x="40" y="488" width="14" height="14" rx="3" fill="rgba(177, 98, 134, 0.08)" stroke="#b16286" stroke-width="1"/>
+    <text x="62" y="499" font-size="8" fill="#928374">config</text>
+    <rect x="40" y="512" width="14" height="14" rx="3" fill="rgba(152, 151, 26, 0.08)" stroke="#98971a" stroke-width="1"/>
+    <text x="62" y="523" font-size="8" fill="#928374">spawned process</text>
+  </g>
+
+  <text x="500" y="688" text-anchor="middle" font-size="8" fill="#928374">ubik &#183; script-runner MCP server</text>
+</svg>

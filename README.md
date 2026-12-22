@@ -14,6 +14,20 @@ returns its output. New tools can be registered with a simple shell-inspired
 `add` syntax — from the CLI or by the agent itself — and the YAML is updated
 automatically.
 
+## Architecture
+
+<p align="center">
+  <img src="docs/architecture.svg" alt="ubik architecture diagram" width="880">
+</p>
+
+The MCP client and the `ubik` CLI talk to the same core: a registry loaded
+from the JSON config (Crush `custom_tools` schema) and an executor that runs
+a tool as a process — parameters become environment variables, the JSON
+input arrives on stdin, and a timeout kills the whole process group. A
+tool is either an inline shell command or a script dispatched by
+extension. The built-in meta-tool `tool` lets the agent itself register or
+remove tools, persisting to the config immediately.
+
 ## Quick start
 
 ```sh

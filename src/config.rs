@@ -25,6 +25,11 @@ pub struct Config {
     /// (or the config file's directory).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workdir: Option<String>,
+    /// Path to a Crush config (`crush.json`) whose `custom_tools` are used
+    /// directly, read-only, alongside this file's tools. Unset means
+    /// crush's own location (`~/.config/crush/crush.json`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crush_config: Option<String>,
     #[serde(default)]
     pub tools: BTreeMap<String, ToolDef>,
 }
@@ -244,6 +249,7 @@ mod tests {
         let mut config = Config {
             location: Some("./scripts".into()),
             workdir: None,
+            crush_config: None,
             tools: BTreeMap::new(),
         };
         config.tools.insert(

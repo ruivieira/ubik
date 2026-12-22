@@ -2,6 +2,7 @@
 
 mod config;
 mod tool_syntax;
+mod crush;
 mod executor;
 mod mcp;
 
@@ -37,6 +38,9 @@ Run arguments:
                              else arrives as the literal string.
 
 Config: --config PATH, else $UBIK_CONFIG, else ./tools.yaml.
+Crush tool definitions (custom_tools in crush.json, usually
+~/.config/crush/crush.json) are read live alongside the config and are
+never written; see the README for the `crush_config:` override.
 Script tools resolve relative paths against `location` in the config.";
 
 fn default_config_path() -> PathBuf {
@@ -120,9 +124,7 @@ fn cli_run(config_path: &PathBuf, args: &[String]) -> Result<(), String> {
 
     let registry = mcp::Registry::load(config_path.clone())?;
     let def = registry
-        .config
-        .tools
-        .get(&name)
+        .tool_def(&name)
         .ok_or_else(|| {
             format!(
                 "tool '{name}' is not registered in {} (try `tool list`)",
@@ -163,7 +165,7 @@ fn cli_tool(config_path: &PathBuf, args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("list") => {
             let registry = mcp::Registry::load(config_path.clone())?;
-            if registry.config.tools.is_empty() {
+            if registry.config.tools.is_empty() && registry.crush_tools.is_empty() {
                 println!("no tools registered in {}", config_path.display());
                 return Ok(());
             }
@@ -175,6 +177,19 @@ fn cli_tool(config_path: &PathBuf, args: &[String]) -> Result<(), String> {
                     .or_else(|| def.command.as_deref().map(|c| format!("command: {c}")))
                     .unwrap_or_else(|| "?".into());
                 println!("{name}\n  {}\n  {backend}", def.description);
+            }
+            if !registry.crush_tools.is_empty() {
+                println!(
+                    "\ncrush tools (read live from {}):",
+                    registry.crush_path.display()
+                );
+                for (name, def) in &registry.crush_tools {
+                    println!(
+                        "{name}\n  {}\n  command: {}",
+                        def.description,
+                        def.command.as_deref().unwrap_or("?")
+                    );
+                }
             }
             Ok(())
         }

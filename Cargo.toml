@@ -1,0 +1,18 @@
+[package]
+name = "ubik-mcp"
+version = "0.1.0"
+edition = "2021"
+description = "A script-runner MCP server with shell-style tool registration"
+license = "AGPL-3.0"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+strip = true
+lto = true

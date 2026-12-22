@@ -3,7 +3,7 @@
 //! plus one built-in meta-tool `tool` that registers or removes tools using
 //! the tool-add syntax and persists the change to the YAML config.
 
-use crate::config::Config;
+use crate::config::{Config, ToolDef};
 use crate::tool_syntax::{self, ToolCommand};
 use crate::executor;
 use serde_json::{json, Map, Value};
@@ -41,6 +41,14 @@ impl Registry {
         Ok(Registry { config, path })
     }
 
+    /// Look a tool up by name. Disabled tools are hidden, as in Crush.
+    pub fn tool_def(&self, name: &str) -> Option<&ToolDef> {
+        self.config
+            .custom_tools
+            .get(name)
+            .filter(|def| !def.is_disabled())
+    }
+
     pub fn cfg_dir(&self) -> PathBuf {
         self.path
             .parent()
@@ -68,10 +76,11 @@ impl Registry {
     }
 
     pub fn tools_list(&self) -> Value {
-        let mut tools: Vec<Value> = self
+        let tools: Vec<Value> = self
             .config
-            .tools
+            .custom_tools
             .iter()
+            .filter(|(_, def)| !def.is_disabled())
             .map(|(name, def)| {
                 json!({
                     "name": name,
@@ -79,8 +88,8 @@ impl Registry {
                     "inputSchema": def.input_schema(),
                 })
             })
+            .chain(std::iter::once(self.meta_tool()))
             .collect();
-        tools.push(self.meta_tool());
         json!({ "tools": tools })
     }
 
@@ -100,7 +109,7 @@ impl Registry {
             return self.register(&args);
         }
 
-        match self.config.tools.get(name) {
+        match self.tool_def(name) {
             Some(def) => {
                 let outcome = executor::run(def, name, &args, &self.config, &self.cfg_dir());
                 call_result(&outcome.text, outcome.is_error)
@@ -125,14 +134,14 @@ impl Registry {
         };
         match tool_syntax::parse(&tokens) {
             Ok(ToolCommand::Add { name, def }) => {
-                if self.config.tools.contains_key(&name) {
+                if self.config.custom_tools.contains_key(&name) {
                     let msg = format!("tool '{name}' already exists; remove it first or pick another name");
                     return call_result(&msg, true);
                 }
-                self.config.tools.insert(name.clone(), def);
+                self.config.custom_tools.insert(name.clone(), def);
                 if let Err(e) = self.config.save(&self.path) {
                     // Roll back so the in-memory registry stays truthful.
-                    self.config.tools.remove(&name);
+                    self.config.custom_tools.remove(&name);
                     return call_result(&format!("tool registered but not persisted: {e}"), true);
                 }
                 call_result(
@@ -144,7 +153,7 @@ impl Registry {
                 )
             }
             Ok(ToolCommand::Remove { name }) => {
-                if self.config.tools.remove(&name).is_none() {
+                if self.config.custom_tools.remove(&name).is_none() {
                     return call_result(&format!("tool '{name}' is not registered"), true);
                 }
                 if let Err(e) = self.config.save(&self.path) {
@@ -237,7 +246,7 @@ pub fn serve(path: PathBuf) -> Result<(), String> {
     let mut registry = Registry::load(path.clone())?;
     eprintln!(
         "{SERVER_NAME} {SERVER_VERSION}: serving {} tool(s) from {}",
-        registry.config.tools.len(),
+        registry.config.custom_tools.len(),
         path.display()
     );
 
@@ -261,12 +270,67 @@ mod tests {
     fn temp_registry(tag: &str) -> (Registry, PathBuf) {
         let dir = std::env::temp_dir().join(format!("ubik-test-{}-{}", tag, std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("tools.yaml");
+        let path = dir.join("tools.json");
+        // A missing file loads as the empty config.
         (Registry::load(path.clone()).unwrap(), dir)
     }
 
     fn parse_response(s: &str) -> Value {
         serde_json::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn a_crush_format_config_is_the_config() {
+        let dir = std::env::temp_dir().join(format!("ubik-test-crush-fmt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config_path = dir.join("tools.json");
+        std::fs::write(
+            &config_path,
+            r#"{
+                "model": {"name": "claude"},
+                "custom_tools": {
+                    "greet": {
+                        "description": "Greet someone",
+                        "command": "echo crush-hello",
+                        "params": {"name": "Who to greet"},
+                        "required": ["name"],
+                        "source": "~/.config/plugins/greet.sh"
+                    },
+                    "hidden": {
+                        "description": "Hidden tool",
+                        "command": "echo hidden",
+                        "disabled": true
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        let mut reg = Registry::load(config_path.clone()).unwrap();
+        // The disabled tool is hidden; the other runs.
+        let names: Vec<String> = reg
+            .tools_list()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect();
+        assert!(names.contains(&"greet".to_string()));
+        assert!(!names.contains(&"hidden".to_string()));
+        assert!(reg.tool_def("hidden").is_none());
+        let resp = reg.handle_call(&json!({"name": "greet", "arguments": {}}));
+        assert_eq!(resp["content"][0]["text"], "crush-hello\n");
+        // Registering a tool rewrites the file but keeps unknown keys.
+        reg.handle_call(&json!({"name": "tool", "arguments": {"command":
+            "add ping --description Ping --command 'echo pong'"}}));
+        let saved = std::fs::read_to_string(&config_path).unwrap();
+        assert!(saved.contains("\"ping\""));
+        assert!(saved.contains("\"model\""));
+        assert!(saved.contains("\"disabled\": true"));
+        assert!(saved.contains("\"source\""));
+        let back = Registry::load(config_path).unwrap();
+        assert!(back.tool_def("ping").is_some());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -332,7 +396,7 @@ mod tests {
 
         // ...and persisted to disk.
         let reloaded = Config::load(&reg.path).unwrap();
-        assert!(reloaded.tools.contains_key("echo_tool"));
+        assert!(reloaded.custom_tools.contains_key("echo_tool"));
 
         // Callable end to end.
         let call = json!({
@@ -354,7 +418,7 @@ mod tests {
         let resp = handle_message(&mut reg, &call).unwrap();
         let v = parse_response(&resp);
         assert_eq!(v["result"]["isError"], false, "{resp}");
-        assert!(!Config::load(&reg.path).unwrap().tools.contains_key("echo_tool"));
+        assert!(!Config::load(&reg.path).unwrap().custom_tools.contains_key("echo_tool"));
         std::fs::remove_dir_all(&dir).ok();
     }
 

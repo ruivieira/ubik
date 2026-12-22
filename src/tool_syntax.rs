@@ -13,7 +13,7 @@
 //! The same parser backs the CLI (`ubik tool add ...`) and the MCP
 //! meta-tool `tool` (input: `{"command": "add NAME ..."}`).
 
-use crate::config::{ParamDef, ParamFull, ToolDef};
+use crate::config::ToolDef;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -157,7 +157,8 @@ fn parse_add(name: &str, tokens: &[String]) -> Result<ToolCommand, String> {
     let mut command: Option<String> = None;
     let mut timeout: Option<u64> = None;
     let mut env: BTreeMap<String, String> = BTreeMap::new();
-    let mut params: BTreeMap<String, ParamFull> = BTreeMap::new();
+    let mut params: BTreeMap<String, String> = BTreeMap::new();
+    let mut required: Vec<String> = Vec::new();
     let mut schema: Option<Value> = None;
 
     let mut i = 0;
@@ -191,25 +192,16 @@ fn parse_add(name: &str, tokens: &[String]) -> Result<ToolCommand, String> {
                         "invalid param name '{pname}': must be a lowercase shell variable name"
                     ));
                 }
-                params.insert(
-                    pname,
-                    ParamFull {
-                        description: pdesc,
-                        r#type: "string".into(),
-                        required: false,
-                    },
-                );
+                params.insert(pname, pdesc);
             }
             "--required" => {
                 let pname = next_value(&mut i, flag)?;
-                match params.get_mut(&pname) {
-                    Some(p) => p.required = true,
-                    None => {
-                        return Err(format!(
-                            "--required {pname}: param not declared with --param"
-                        ))
-                    }
+                if !valid_param_name(&pname) {
+                    return Err(format!(
+                        "invalid param name '{pname}': must be a lowercase shell variable name"
+                    ));
                 }
+                required.push(pname);
             }
             "--schema" => {
                 let raw = next_value(&mut i, flag)?;
@@ -238,14 +230,15 @@ fn parse_add(name: &str, tokens: &[String]) -> Result<ToolCommand, String> {
     let command = command.ok_or("missing --command")?;
 
     let def = ToolDef {
-        description: description
-            .unwrap_or_else(|| format!("Custom tool {name}")),
+        description: description.unwrap_or_else(|| format!("Custom tool {name}")),
         script: None,
         command: Some(command),
         timeout,
         env,
-        params: params.into_iter().map(|(k, v)| (k, ParamDef::Full(v))).collect(),
+        params,
+        required,
         schema,
+        ..ToolDef::default()
     };
 
     Ok(ToolCommand::Add {
@@ -297,8 +290,8 @@ mod tests {
                 assert_eq!(def.command.as_deref(), Some(r#"echo "Hello, $name""#));
                 assert_eq!(def.timeout, Some(120));
                 assert_eq!(def.env["API_URL"], "https://api.example.com");
-                assert!(def.params["name"].required());
-                assert_eq!(def.params["name"].description(), "Who to greet");
+                assert_eq!(def.params["name"], "Who to greet");
+                assert_eq!(def.required, vec!["name"]);
                 assert!(def.schema.is_none());
             }
             other => panic!("expected Add, got {other:?}"),
@@ -315,8 +308,8 @@ mod tests {
             ToolCommand::Add { name, def } => {
                 assert_eq!(name, "deploy");
                 assert_eq!(def.params.len(), 2);
-                assert!(def.params["env"].required());
-                assert!(!def.params["tag"].required());
+                assert!(def.required.contains(&"env".to_string()));
+                assert!(!def.required.contains(&"tag".to_string()));
             }
             other => panic!("expected Add, got {other:?}"),
         }
@@ -349,7 +342,6 @@ mod tests {
         assert!(parse(&tokenize("add").unwrap()).is_err()); // no name
         assert!(parse(&tokenize("add x").unwrap()).is_err()); // no --command
         assert!(parse(&tokenize("add x --command c --bogus v").unwrap()).is_err());
-        assert!(parse(&tokenize("add x --command c --required y").unwrap()).is_err());
         assert!(parse(&tokenize("add 9bad --command c").unwrap()).is_err());
         assert!(parse(&tokenize("add x --param UPPER d --command c").unwrap()).is_err());
         // skip-permission accepted for compatibility

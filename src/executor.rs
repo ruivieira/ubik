@@ -232,7 +232,6 @@ fn kill_process_group(child: &mut std::process::Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::ParamDef;
     use std::collections::BTreeMap;
 
     fn tmp_dir(tag: &str) -> PathBuf {
@@ -254,13 +253,10 @@ mod tests {
             command: Some("echo \"hello $name\"; cat".into()),
             timeout: Some(10),
             env: BTreeMap::new(),
-            params: [(
-                "name".to_string(),
-                ParamDef::Short("Who".into()),
-            )]
-            .into_iter()
-            .collect(),
+            params: [("name".to_string(), "Who".into())].into_iter().collect(),
+            required: Vec::new(),
             schema: None,
+            ..ToolDef::default()
         };
         let config = Config::default();
         let mut args = Map::new();
@@ -282,7 +278,9 @@ mod tests {
             timeout: Some(10),
             env: BTreeMap::new(),
             params: BTreeMap::new(),
+            required: Vec::new(),
             schema: None,
+            ..ToolDef::default()
         };
         let config = Config::default();
         let mut args = Map::new();
@@ -307,18 +305,14 @@ mod tests {
             command: None,
             timeout: Some(10),
             env: BTreeMap::new(),
-            params: [(
-                "greet".to_string(),
-                ParamDef::Short("g".into()),
-            )]
-            .into_iter()
-            .collect(),
+            params: [("greet".to_string(), "g".into())].into_iter().collect(),
+            required: Vec::new(),
             schema: None,
+            ..ToolDef::default()
         };
         let config = Config {
             location: Some(dir.to_string_lossy().into()),
-            workdir: None,
-            tools: BTreeMap::new(),
+            ..Config::default()
         };
         let mut args = Map::new();
         args.insert("greet".into(), Value::String("world".into()));
@@ -338,7 +332,9 @@ mod tests {
             timeout: None,
             env: BTreeMap::new(),
             params: BTreeMap::new(),
+            required: Vec::new(),
             schema: None,
+            ..ToolDef::default()
         };
         let config = Config::default();
         let out = run(&def, "t", &Map::new(), &config, &dir);
@@ -357,7 +353,9 @@ mod tests {
             timeout: Some(10),
             env: BTreeMap::new(),
             params: BTreeMap::new(),
+            required: Vec::new(),
             schema: None,
+            ..ToolDef::default()
         };
         let config = Config::default();
         let out = run(&def, "t", &Map::new(), &config, &dir);
@@ -377,7 +375,9 @@ mod tests {
             timeout: Some(1),
             env: BTreeMap::new(),
             params: BTreeMap::new(),
+            required: Vec::new(),
             schema: None,
+            ..ToolDef::default()
         };
         let config = Config::default();
         let started = Instant::now();

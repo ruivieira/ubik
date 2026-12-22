@@ -1,5 +1,9 @@
 # ubik
 
+[![Rust tests](https://github.com/ruivieira/ubik/actions/workflows/rust-tests.yml/badge.svg)](https://github.com/ruivieira/ubik/actions/workflows/rust-tests.yml)
+[![Version](https://img.shields.io/github/v/tag/ruivieira/ubik?sort=semver)](https://github.com/ruivieira/ubik/releases)
+[![Rust](https://img.shields.io/badge/rust-1.100.1-orange?logo=rust)](https://github.com/ruivieira/ubik/blob/main/rust-toolchain.toml)
+
 A script-runner [MCP](https://modelcontextprotocol.io) server in Rust, with
 shell-style tool registration.
 

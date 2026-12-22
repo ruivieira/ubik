@@ -5,7 +5,7 @@ mod tool_syntax;
 mod executor;
 mod mcp;
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use tool_syntax::ToolCommand;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -17,7 +17,9 @@ Usage:
   ubik [serve] [--config PATH]       Run the MCP stdio server (default)
   ubik tool add NAME FLAGS...         Register a tool (add syntax)
   ubik tool remove NAME               Remove a tool
-  ubik tool list [--config PATH]      List registered tools
+  ubik tool list [--config PATH] [--json]
+                                      List registered tools (a table, or
+                                      JSON with --json)
   ubik run NAME [KEY=VALUE ...]       Run a registered tool directly
 
 Tool flags (add syntax):
@@ -156,25 +158,178 @@ fn parse_run_params(args: &[String]) -> Result<Map<String, Value>, String> {
     Ok(params)
 }
 
+/// One `tool list` table row, pre-rendered and truncated per column.
+struct ToolRow {
+    name: String,
+    description: String,
+    backend: String,
+    params: String,
+    timeout: String,
+}
+
+const NAME_WIDTH: usize = 24;
+const DESC_WIDTH: usize = 36;
+const BACKEND_WIDTH: usize = 32;
+const PARAMS_WIDTH: usize = 24;
+
+/// Shorten to `max` characters, marking a cut with an ellipsis.
+fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let cut: String = s.chars().take(max.saturating_sub(1)).collect();
+    format!("{cut}\u{2026}")
+}
+
+/// Render the registered tools as an aligned table on stdout.
+fn print_tool_table(tools: &[(&String, &config::ToolDef)]) {
+    let rows: Vec<ToolRow> = tools
+        .iter()
+        .map(|(name, def)| {
+            let backend = def
+                .script
+                .as_deref()
+                .map(|s| format!("script: {s}"))
+                .or_else(|| def.command.as_deref().map(|c| format!("command: {c}")))
+                .unwrap_or_else(|| "?".into());
+            // Required parameters carry a `*`; the params column shows the
+            // names, the full descriptions are in the JSON output.
+            let params = if def.params.is_empty() {
+                String::new()
+            } else {
+                def.params
+                    .keys()
+                    .map(|p| {
+                        if def.required.iter().any(|r| r == p) {
+                            format!("{p}*")
+                        } else {
+                            p.to_string()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            ToolRow {
+                name: truncate(name, NAME_WIDTH),
+                description: truncate(&def.description, DESC_WIDTH),
+                backend: truncate(&backend, BACKEND_WIDTH),
+                params: truncate(&params, PARAMS_WIDTH),
+                timeout: def
+                    .timeout
+                    .unwrap_or(config::DEFAULT_TIMEOUT_SECS)
+                    .to_string(),
+            }
+        })
+        .collect();
+
+    let headers = ["NAME", "DESCRIPTION", "BACKEND", "PARAMS", "TIMEOUT"];
+    let widths = [
+        NAME_WIDTH.max(headers[0].len()),
+        rows.iter()
+            .map(|r| r.description.len())
+            .chain([headers[1].len()])
+            .max()
+            .unwrap(),
+        rows.iter()
+            .map(|r| r.backend.len())
+            .chain([headers[2].len()])
+            .max()
+            .unwrap(),
+        rows.iter()
+            .map(|r| r.params.len())
+            .chain([headers[3].len()])
+            .max()
+            .unwrap(),
+        headers[4].len(),
+    ];
+    let line = |cells: [&str; 5]| {
+        cells
+            .iter()
+            .zip(widths)
+            .map(|(cell, w)| format!("{cell:<w$}"))
+            .collect::<Vec<_>>()
+            .join("  ")
+            .trim_end()
+            .to_string()
+    };
+    println!("{}", line([
+        &headers[0], &headers[1], &headers[2], &headers[3], &headers[4]
+    ]));
+    let dashes: Vec<String> = widths.iter().map(|w| "-".repeat(*w)).collect();
+    println!(
+        "{}",
+        line([
+            dashes[0].as_str(),
+            dashes[1].as_str(),
+            dashes[2].as_str(),
+            dashes[3].as_str(),
+            dashes[4].as_str(),
+        ])
+    );
+    for row in &rows {
+        println!(
+            "{}",
+            line([
+                row.name.as_str(),
+                row.description.as_str(),
+                row.backend.as_str(),
+                row.params.as_str(),
+                row.timeout.as_str(),
+            ])
+        );
+    }
+}
+
 fn cli_tool(config_path: &PathBuf, args: &[String]) -> Result<(), String> {
     let (config_flag, args) = split_config_flag(args)?;
     let config_path = config_flag.unwrap_or_else(|| config_path.clone());
     match args.first().map(String::as_str) {
         Some("list") => {
+            let mut as_json = false;
+            for flag in &args[1..] {
+                if flag == "--json" {
+                    as_json = true;
+                } else {
+                    return Err(format!(
+                        "unknown flag for `list`: {flag}; supported: --json"
+                    ));
+                }
+            }
             let registry = mcp::Registry::load(config_path.clone())?;
-            if registry.config.custom_tools.is_empty() {
+            let tools: Vec<(&String, &config::ToolDef)> = registry
+                .config
+                .custom_tools
+                .iter()
+                .filter(|(_, def)| !def.is_disabled())
+                .collect();
+            if tools.is_empty() {
                 println!("no tools registered in {}", config_path.display());
                 return Ok(());
             }
-            for (name, def) in registry.config.custom_tools.iter().filter(|(_, def)| !def.is_disabled()) {
-                let backend = def
-                    .script
-                    .as_deref()
-                    .map(|s| format!("script: {s}"))
-                    .or_else(|| def.command.as_deref().map(|c| format!("command: {c}")))
-                    .unwrap_or_else(|| "?".into());
-                println!("{name}\n  {}\n  {backend}", def.description);
+            if as_json {
+                let value: Vec<Value> = tools
+                    .iter()
+                    .map(|(name, def)| {
+                        json!({
+                            "name": name,
+                            "description": def.description,
+                            "command": def.command,
+                            "script": def.script,
+                            "params": def.params,
+                            "required": def.required,
+                            "timeout": def.timeout.unwrap_or(config::DEFAULT_TIMEOUT_SECS),
+                            "env": def.env,
+                        })
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value)
+                        .map_err(|e| format!("cannot serialize tools: {e}"))?
+                );
+                return Ok(());
             }
+            print_tool_table(&tools);
             Ok(())
         }
         Some(_) => {
@@ -213,6 +368,14 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn truncate_marks_cuts_and_keeps_short_strings() {
+        assert_eq!(truncate("short", 10), "short");
+        let cut = truncate("a long description that does not fit", 10);
+        assert_eq!(cut.chars().count(), 10);
+        assert!(cut.ends_with('\u{2026}'), "{cut}");
     }
 
     #[test]

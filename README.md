@@ -108,7 +108,22 @@ ubik tool add greet \
   --timeout 120 --env GREETING_PREFIX Hello
 
 ubik tool remove greet
-ubik tool list
+```
+
+`tool list` prints the registered tools as a table (required parameters
+carry a `*`; long values are truncated):
+
+```text
+NAME              DESCRIPTION                BACKEND               PARAMS   TIMEOUT
+----------------  -------------------------  --------------------  -------  -------
+greet             Greet someone by name      command: echo "He…  name*          60
+```
+
+`ubik tool list --json` prints the same tools as a JSON array with full
+values, ready for `jq`:
+
+```sh
+ubik tool list --json | jq -r '.[] | select(.required | index("name")) | .name'
 ```
 
 Or by the agent itself: the server exposes a built-in meta-tool `tool` whose

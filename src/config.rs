@@ -1,4 +1,13 @@
-//! YAML configuration model: the tool registry persisted by the server.
+//! JSON configuration model: the tool registry persisted by the server.
+//!
+//! The file follows Crush's `custom_tools` schema: a JSON object mapping
+//! tool names to definitions with `description`, `command`, `params`
+//! (name → description), `required` (a list), `schema`, `timeout` and `env`.
+//! Keys ubik has no equivalent for (`actions`, `disabled`, `source`,
+//! `title`, `summary`, `skip_permission`, …) are kept as-is and survive a
+//! rewrite, so a Crush config file works as ubik's config and vice versa.
+//! `script` (dispatch a file by extension), `location` and `workdir` are
+//! ubik extensions Crush ignores.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -7,14 +16,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_TIMEOUT_SECS: u64 = 60;
-
-pub const CONFIG_HEADER: &str = "\
-# Managed by ubik.
-# Edit by hand, or register tools with the add syntax:
-#   ubik tool add NAME --description \"...\" --command '...' \
---param p \"desc\" --required p
-# The server rewrites this file whenever tools are registered through it.
-";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -25,105 +26,67 @@ pub struct Config {
     /// (or the config file's directory).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workdir: Option<String>,
-    /// Path to a Crush config (`crush.json`) whose `custom_tools` are used
-    /// directly, read-only, alongside this file's tools. Unset means
-    /// crush's own location (`~/.config/crush/crush.json`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub crush_config: Option<String>,
     #[serde(default)]
-    pub tools: BTreeMap<String, ToolDef>,
+    pub custom_tools: BTreeMap<String, ToolDef>,
+    /// Everything else in the file (`model`, …), kept across a rewrite.
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ToolDef {
+    #[serde(default)]
     pub description: String,
-    /// Path to a script, resolved against `location` when relative.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub script: Option<String>,
     /// Inline shell command. Params become env vars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// Path to a script (ubik extension), resolved against `location` when
+    /// relative. Exactly one of `script`/`command` must be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
     /// Timeout in seconds; defaults to 60.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// Parameter name → description. Types come from `schema` when present.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub params: BTreeMap<String, ParamDef>,
+    pub params: BTreeMap<String, String>,
+    /// Names of the parameters the model must supply.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required: Vec<String>,
     /// Full JSON Schema for the input; overrides `params` when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<Value>,
-}
-
-/// A parameter: either a bare string (its description) or a full definition.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ParamDef {
-    Short(String),
-    Full(ParamFull),
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ParamFull {
-    pub description: String,
-    #[serde(default = "default_param_type")]
-    pub r#type: String,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub required: bool,
-}
-
-fn default_param_type() -> String {
-    "string".to_string()
-}
-
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
-impl ParamDef {
-    pub fn description(&self) -> &str {
-        match self {
-            ParamDef::Short(s) => s,
-            ParamDef::Full(p) => &p.description,
-        }
-    }
-
-    pub fn type_(&self) -> &str {
-        match self {
-            ParamDef::Short(_) => "string",
-            ParamDef::Full(p) => &p.r#type,
-        }
-    }
-
-    pub fn required(&self) -> bool {
-        match self {
-            ParamDef::Short(_) => false,
-            ParamDef::Full(p) => p.required,
-        }
-    }
+    /// Keys ubik has no equivalent for (`actions`, `disabled`, `source`,
+    /// `title`, `summary`, `skip_permission`), kept across a rewrite.
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
 }
 
 impl ToolDef {
+    /// A `disabled: true` tool is hidden, as in Crush.
+    pub fn is_disabled(&self) -> bool {
+        self.extra.get("disabled").and_then(Value::as_bool).unwrap_or(false)
+    }
+
     /// Build the MCP `inputSchema` for this tool: the explicit `schema` when
-    /// given, otherwise one generated from `params`.
+    /// given, otherwise one generated from `params` and `required`.
     pub fn input_schema(&self) -> Value {
         if let Some(s) = &self.schema {
             return s.clone();
         }
         let mut properties = Map::new();
-        let mut required: Vec<String> = Vec::new();
-        for (name, param) in &self.params {
+        for (name, description) in &self.params {
             properties.insert(
                 name.clone(),
                 json!({
-                    "type": param.type_(),
-                    "description": param.description(),
+                    "type": "string",
+                    "description": description,
                 }),
             );
-            if param.required() {
-                required.push(name.clone());
-            }
         }
+        let required: Vec<Value> = self.required.iter().map(|s| Value::from(s.as_str())).collect();
         json!({
             "type": "object",
             "properties": properties,
@@ -140,14 +103,17 @@ impl Config {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
             Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
         };
-        let config: Config = serde_yaml::from_str(&text)
+        let config: Config = serde_json::from_str(&text)
             .map_err(|e| format!("invalid config {}: {e}", path.display()))?;
         config.validate().map_err(|e| format!("invalid config {}: {e}", path.display()))?;
         Ok(config)
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        for (name, def) in &self.tools {
+        for (name, def) in &self.custom_tools {
+            if def.is_disabled() {
+                continue;
+            }
             match (&def.script, &def.command) {
                 (Some(_), Some(_)) => {
                     return Err(format!(
@@ -171,14 +137,14 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let body = serde_yaml::to_string(self)
+        let mut body = serde_json::to_string_pretty(self)
             .map_err(|e| format!("cannot serialize config: {e}"))?;
+        body.push('\n');
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
         }
-        fs::write(path, format!("{CONFIG_HEADER}{body}"))
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))
+        fs::write(path, body).map_err(|e| format!("cannot write {}: {e}", path.display()))
     }
 
     /// Resolve a tool's script path relative to `location`, then the config
@@ -245,77 +211,59 @@ mod tests {
     use super::*;
 
     #[test]
-    fn yaml_round_trip() {
-        let mut config = Config {
-            location: Some("./scripts".into()),
-            workdir: None,
-            crush_config: None,
-            tools: BTreeMap::new(),
-        };
-        config.tools.insert(
-            "greet".into(),
-            ToolDef {
-                description: "Greet someone by name".into(),
-                script: None,
-                command: Some("echo \"Hello, $name\"".into()),
-                timeout: Some(120),
-                env: [("GREETING_PREFIX".to_string(), "Hello".into())]
-                    .into_iter()
-                    .collect(),
-                params: [(
-                    "name".to_string(),
-                    ParamDef::Full(ParamFull {
-                        description: "Who to greet".into(),
-                        r#type: "string".into(),
-                        required: true,
-                    }),
-                )]
-                .into_iter()
-                .collect(),
-                schema: None,
-            },
+    fn json_round_trip_keeps_unknown_keys() {
+        let text = r#"{
+            "model": {"name": "claude"},
+            "custom_tools": {
+                "greet": {
+                    "description": "Greet someone by name",
+                    "command": "echo \"Hello, $name\"",
+                    "params": {"name": "Who to greet"},
+                    "required": ["name"],
+                    "timeout": 120,
+                    "env": {"GREETING_PREFIX": "Hello"},
+                    "source": "~/.config/plugins/greet.sh",
+                    "skip_permission": true,
+                    "title": "Greeting"
+                }
+            }
+        }"#;
+        let config: Config = serde_json::from_str(text).unwrap();
+        let greet = &config.custom_tools["greet"];
+        assert_eq!(greet.description, "Greet someone by name");
+        assert_eq!(greet.params["name"], "Who to greet");
+        assert_eq!(greet.required, vec!["name"]);
+        assert_eq!(greet.timeout, Some(120));
+        assert_eq!(greet.env["GREETING_PREFIX"], "Hello");
+        assert_eq!(greet.extra["skip_permission"], json!(true));
+
+        let saved = serde_json::to_string_pretty(&config).unwrap();
+        let back: Config = serde_json::from_str(&saved).unwrap();
+        // Unknown keys survive the rewrite, both at the top level and
+        // inside a tool.
+        assert_eq!(back.extra["model"]["name"], "claude");
+        assert_eq!(back.custom_tools["greet"].extra["title"], "Greeting");
+        assert_eq!(
+            back.custom_tools["greet"].command.as_deref(),
+            Some("echo \"Hello, $name\"")
         );
-        let text = serde_yaml::to_string(&config).unwrap();
-        let back: Config = serde_yaml::from_str(&text).unwrap();
-        assert_eq!(back.tools["greet"].command.as_deref(), Some("echo \"Hello, $name\""));
-        assert!(back.tools["greet"].params["name"].required());
-        assert_eq!(back.tools["greet"].env["GREETING_PREFIX"], "Hello");
     }
 
     #[test]
-    fn short_param_form() {
-        let text = "tools:\n  t:\n    description: d\n    command: echo\n    params:\n      x: The x\n";
-        let config: Config = serde_yaml::from_str(text).unwrap();
-        let p = &config.tools["t"].params["x"];
-        assert_eq!(p.description(), "The x");
-        assert_eq!(p.type_(), "string");
-        assert!(!p.required());
-    }
-
-    #[test]
-    fn input_schema_from_params() {
+    fn input_schema_from_params_and_required() {
         let def = ToolDef {
             description: "d".into(),
-            script: None,
             command: Some("true".into()),
-            timeout: None,
-            env: BTreeMap::new(),
-            params: [
-                ("a".to_string(), ParamDef::Full(ParamFull {
-                    description: "A".into(),
-                    r#type: "string".into(),
-                    required: true,
-                })),
-                ("b".to_string(), ParamDef::Short("B".into())),
-            ]
-            .into_iter()
-            .collect(),
-            schema: None,
+            params: [("a".to_string(), "A".into()), ("b".to_string(), "B".into())]
+                .into_iter()
+                .collect(),
+            required: vec!["a".to_string()],
+            ..ToolDef::default()
         };
         let s = def.input_schema();
         assert_eq!(s["type"], "object");
         assert_eq!(s["properties"]["a"]["type"], "string");
-        assert_eq!(s["properties"]["b"]["description"], "B");
+        assert_eq!(s["properties"]["a"]["description"], "A");
         assert_eq!(s["required"][0], "a");
         assert_eq!(s["additionalProperties"], false);
     }
@@ -324,20 +272,34 @@ mod tests {
     fn input_schema_override() {
         let def = ToolDef {
             description: "d".into(),
-            script: None,
             command: Some("true".into()),
-            timeout: None,
-            env: BTreeMap::new(),
-            params: BTreeMap::new(),
             schema: Some(json!({"type": "object", "properties": {"x": {}}})),
+            ..ToolDef::default()
         };
         assert_eq!(def.input_schema()["properties"]["x"], json!({}));
     }
 
     #[test]
+    fn disabled_is_detected_but_not_required() {
+        let def = ToolDef {
+            description: "d".into(),
+            command: None,
+            extra: serde_json::from_str(r#"{"disabled": true}"#).unwrap(),
+            ..ToolDef::default()
+        };
+        assert!(def.is_disabled());
+        // Neither script nor command, but disabled: validation skips it.
+        let config = Config {
+            custom_tools: [("x".to_string(), def)].into_iter().collect(),
+            ..Config::default()
+        };
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
     fn validate_rejects_both_script_and_command() {
-        let config: Config = serde_yaml::from_str(
-            "tools:\n  t:\n    description: d\n    script: s.sh\n    command: echo\n",
+        let config: Config = serde_json::from_str(
+            r#"{"custom_tools": {"t": {"description": "d", "script": "s.sh", "command": "echo"}}}"#,
         )
         .unwrap();
         assert!(config.validate().is_err());

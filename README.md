@@ -25,7 +25,7 @@ cp -r examples my-tools && cd my-tools
 Run the server (stdio transport) and point an MCP client at it:
 
 ```sh
-ubik --config /path/to/tools.yaml
+ubik --config /path/to/tools.json
 ```
 
 For example, in a client's MCP config:
@@ -35,48 +35,55 @@ For example, in a client's MCP config:
   "mcpServers": {
     "ubik": {
       "command": "/path/to/ubik",
-      "args": ["--config", "/path/to/tools.yaml"]
+      "args": ["--config", "/path/to/tools.json"]
     }
   }
 }
 ```
 
 The config path can also come from `$UBIK_CONFIG`; the default is
-`./tools.yaml`.
+`./tools.json`.
 
 ## Configuration
 
-```yaml
-location: ./scripts        # relative `script:` paths resolve here
-tools:
-  hello:
-    description: Say hello to someone
-    script: hello.sh        # resolved against `location`
-    params:
-      name:
-        description: Who to greet
-        type: string
-        required: true
-  disk_usage:
-    description: Show disk usage for a path
-    command: df -h "${path:-/}"   # or an inline shell command
-    timeout: 30
-    params:
-      path:
-        description: Path to inspect; defaults to /
-        type: string
+The config is JSON using [Crush](https://github.com/charmbracelet/crush)'s
+`custom_tools` schema, so a Crush config file works as ubik's config and
+vice versa:
+
+```json
+{
+  "location": "./scripts",
+  "custom_tools": {
+    "hello": {
+      "description": "Say hello to someone",
+      "script": "hello.sh",
+      "params": { "name": "Who to greet" },
+      "required": ["name"]
+    },
+    "disk_usage": {
+      "description": "Show disk usage for a path",
+      "command": "df -h \"${path:-/}\"",
+      "timeout": 30,
+      "params": { "path": "Path to inspect; defaults to /" }
+    }
+  }
+}
 ```
 
-- `script` or `command` — exactly one. Scripts dispatch by extension:
-  `.sh`/`.bash` (bash), `.py` (python3), `.raku`/`.p6` (raku), `.pl` (perl),
-  `.rb` (ruby), `.js` (node), `.lua` (lua); anything executable with an
-  unknown extension runs directly.
-- `params` — each entry is either a bare string (its description) or a full
-  definition with `description`, `type` (default `string`) and `required`.
-  The MCP `inputSchema` is generated from these.
+- `command`, or `script` (a ubik extension Crush ignores) — exactly one.
+  Scripts dispatch by extension: `.sh`/`.bash` (bash), `.py` (python3),
+  `.raku`/`.p6` (raku), `.pl` (perl), `.rb` (ruby), `.js` (node), `.lua`
+  (lua); anything executable with an unknown extension runs directly, and
+  relative `script` paths resolve against `location`.
+- `params` — parameter name to its description; the MCP `inputSchema` is
+  generated from these (every parameter a string) together with `required`,
+  the list of names the model must supply.
 - `schema` — a full JSON Schema object; overrides `params` when present.
 - `env` — extra environment variables for the execution.
 - `timeout` — seconds, default 60.
+- Keys ubik has no equivalent for (`actions`, `disabled`, `source`,
+  `title`, `summary`, `skip_permission`, …) are kept as they are and
+  survive a rewrite; `disabled: true` hides a tool, as in Crush.
 
 ## How a tool runs
 
@@ -116,32 +123,6 @@ top-level properties still become shell variables). The flags
 `--skip-permission`, `--disabled`, `--title` and `--summary` are accepted
 and ignored.
 
-## Crush tool definitions, used directly
-
-[Crush](https://github.com/charmbracelet/crush) keeps custom tools in its JSON
-config (`crush.json`, usually `~/.config/crush/crush.json`) under
-`custom_tools`, written by `tool add` in its plugin scripts. ubik reads that
-file live, alongside its own config: `serve`, `tool list` and `run` see
-crush tools with no import step, and a tool registered in crush is
-immediately usable here too.
-
-The crush file is never written to — registering or removing tools still
-only rewrites the ubik config — and a name defined in both keeps the ubik
-definition. Imported fields carry over as-is: description, command, params
-(with crush's `required` list folded into the param definitions), full JSON
-schemas, timeout and env; crush-only keys (`actions`, `source`, `title`,
-`summary`, `skip_permission`) have no ubik equivalent and are ignored.
-Disabled tools and tools whose behaviour only exists through crush `actions`
-are skipped with a reason on stderr. A missing crush.json contributes
-nothing, and a malformed one is reported and skipped, never blocking the
-config's own tools.
-
-Point at a different crush config with `crush_config:` in the ubik config:
-
-```yaml
-crush_config: ~/project/crush.json
-```
-
 ## Running a tool from the shell
 
 `run` invokes a registered tool directly, with the same executor and the
@@ -161,8 +142,9 @@ text need no quoting. Exit status is 0 when the tool succeeds, non-zero
 otherwise (with the tool's stdout and stderr in the error message).
 
 > The config file is managed by the server: registering or removing a tool
-> rewrites it. Hand edits are welcome between registrations, but comments
-> don't survive a rewrite.
+> rewrites it. Hand edits are welcome between registrations; the rewrite
+> is pretty-printed JSON, and keys ubik does not model (`model`, a tool's
+> `actions` or `disabled`, …) are preserved.
 
 ## Example
 
@@ -172,7 +154,7 @@ otherwise (with the tool's stdout and stderr in the error message).
 ( echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
   echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
   echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hello","arguments":{"name":"World"}}}'
-) | ubik serve --config examples/tools.yaml
+) | ubik serve --config examples/tools.json
 ```
 
 ## Notes

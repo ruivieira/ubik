@@ -2,7 +2,6 @@
 
 mod config;
 mod tool_syntax;
-mod crush;
 mod executor;
 mod mcp;
 
@@ -37,16 +36,14 @@ Run arguments:
                              JSON (true, 42, [1,2]) arrives typed; anything
                              else arrives as the literal string.
 
-Config: --config PATH, else $UBIK_CONFIG, else ./tools.yaml.
-Crush tool definitions (custom_tools in crush.json, usually
-~/.config/crush/crush.json) are read live alongside the config and are
-never written; see the README for the `crush_config:` override.
+Config: --config PATH, else $UBIK_CONFIG, else ./tools.json (JSON,
+Crush's custom_tools schema).
 Script tools resolve relative paths against `location` in the config.";
 
 fn default_config_path() -> PathBuf {
     std::env::var_os("UBIK_CONFIG")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("tools.yaml"))
+        .unwrap_or_else(|| PathBuf::from("tools.json"))
 }
 
 /// Extract `--config PATH` from the args, leaving the rest in order.
@@ -165,11 +162,11 @@ fn cli_tool(config_path: &PathBuf, args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("list") => {
             let registry = mcp::Registry::load(config_path.clone())?;
-            if registry.config.tools.is_empty() && registry.crush_tools.is_empty() {
+            if registry.config.custom_tools.is_empty() {
                 println!("no tools registered in {}", config_path.display());
                 return Ok(());
             }
-            for (name, def) in &registry.config.tools {
+            for (name, def) in registry.config.custom_tools.iter().filter(|(_, def)| !def.is_disabled()) {
                 let backend = def
                     .script
                     .as_deref()
@@ -177,19 +174,6 @@ fn cli_tool(config_path: &PathBuf, args: &[String]) -> Result<(), String> {
                     .or_else(|| def.command.as_deref().map(|c| format!("command: {c}")))
                     .unwrap_or_else(|| "?".into());
                 println!("{name}\n  {}\n  {backend}", def.description);
-            }
-            if !registry.crush_tools.is_empty() {
-                println!(
-                    "\ncrush tools (read live from {}):",
-                    registry.crush_path.display()
-                );
-                for (name, def) in &registry.crush_tools {
-                    println!(
-                        "{name}\n  {}\n  command: {}",
-                        def.description,
-                        def.command.as_deref().unwrap_or("?")
-                    );
-                }
             }
             Ok(())
         }
@@ -200,17 +184,17 @@ fn cli_tool(config_path: &PathBuf, args: &[String]) -> Result<(), String> {
             match tool_syntax::parse(&tokens)? {
                 ToolCommand::Add { name, def } => {
                     let mut registry = mcp::Registry::load(config_path.clone())?;
-                    if registry.config.tools.contains_key(&name) {
+                    if registry.config.custom_tools.contains_key(&name) {
                         return Err(format!("tool '{name}' already exists in {}", config_path.display()));
                     }
-                    registry.config.tools.insert(name.clone(), def);
+                    registry.config.custom_tools.insert(name.clone(), def);
                     registry.config.save(&config_path)?;
                     println!("tool '{name}' registered and saved to {}", config_path.display());
                     Ok(())
                 }
                 ToolCommand::Remove { name } => {
                     let mut registry = mcp::Registry::load(config_path.clone())?;
-                    if registry.config.tools.remove(&name).is_none() {
+                    if registry.config.custom_tools.remove(&name).is_none() {
                         return Err(format!("tool '{name}' is not registered"));
                     }
                     registry.config.save(&config_path)?;

@@ -1,0 +1,22 @@
+{
+  "location": "./scripts",
+  "custom_tools": {
+    "hello": {
+      "description": "Say hello to someone",
+      "script": "hello.sh",
+      "params": { "name": "Who to greet" },
+      "required": ["name"]
+    },
+    "greet_python": {
+      "description": "Greet someone from Python, reading the JSON input from stdin",
+      "script": "greet.py",
+      "params": { "name": "Who to greet" }
+    },
+    "disk_usage": {
+      "description": "Show disk usage for a path",
+      "command": "df -h \"${path:-/}\"",
+      "timeout": 30,
+      "params": { "path": "Path to inspect; defaults to /" }
+    }
+  }
+}

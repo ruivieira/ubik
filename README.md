@@ -1,4 +1,4 @@
-# ubik-mcp
+# ubik
 
 A script-runner [MCP](https://modelcontextprotocol.io) server in Rust, with
 shell-style tool registration.
@@ -15,13 +15,13 @@ automatically.
 ```sh
 cargo build --release
 cp -r examples my-tools && cd my-tools
-../target/release/ubik-mcp tool list
+../target/release/ubik tool list
 ```
 
 Run the server (stdio transport) and point an MCP client at it:
 
 ```sh
-ubik-mcp --config /path/to/tools.yaml
+ubik --config /path/to/tools.yaml
 ```
 
 For example, in a client's MCP config:
@@ -30,14 +30,14 @@ For example, in a client's MCP config:
 {
   "mcpServers": {
     "ubik": {
-      "command": "/path/to/ubik-mcp",
+      "command": "/path/to/ubik",
       "args": ["--config", "/path/to/tools.yaml"]
     }
   }
 }
 ```
 
-The config path can also come from `$UBIK_MCP_CONFIG`; the default is
+The config path can also come from `$UBIK_CONFIG`; the default is
 `./tools.yaml`.
 
 ## Configuration
@@ -90,14 +90,14 @@ tools:
 From the CLI:
 
 ```sh
-ubik-mcp tool add jira_search \
-  --description "Search Jira issues with a JQL query" \
-  --param jql "The JQL query" --required jql \
-  --command 'jira issue list --jql "$jql"' \
-  --timeout 120 --env API_URL https://api.example.com
+ubik tool add greet \
+  --description "Greet someone by name" \
+  --param name "Who to greet" --required name \
+  --command 'echo "Hello, $name"' \
+  --timeout 120 --env GREETING_PREFIX Hello
 
-ubik-mcp tool remove jira_search
-ubik-mcp tool list
+ubik tool remove greet
+ubik tool list
 ```
 
 Or by the agent itself: the server exposes a built-in meta-tool `tool` whose
@@ -112,6 +112,24 @@ top-level properties still become shell variables). The flags
 `--skip-permission`, `--disabled`, `--title` and `--summary` are accepted
 and ignored.
 
+## Running a tool from the shell
+
+`run` invokes a registered tool directly, with the same executor and the
+same parameter passing the MCP server uses — useful for trying a tool out,
+for cron jobs or for scripts:
+
+```sh
+ubik run greet name=World
+ubik run disk_usage path=/var
+ubik run hello name=World
+```
+
+Each `KEY=VALUE` argument becomes the env var the tool reads, exactly as the
+MCP server passes it. A value that parses as JSON (`true`, `42`, `[1,2]`)
+arrives typed; anything else arrives as the literal string, so URLs and free
+text need no quoting. Exit status is 0 when the tool succeeds, non-zero
+otherwise (with the tool's stdout and stderr in the error message).
+
 > The config file is managed by the server: registering or removing a tool
 > rewrites it. Hand edits are welcome between registrations, but comments
 > don't survive a rewrite.
@@ -123,8 +141,8 @@ and ignored.
 ```sh
 ( echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
   echo '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-  echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hello","arguments":{"name":"Rui"}}}'
-) | ubik-mcp serve --config examples/tools.yaml
+  echo '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hello","arguments":{"name":"World"}}}'
+) | ubik serve --config examples/tools.yaml
 ```
 
 ## Notes

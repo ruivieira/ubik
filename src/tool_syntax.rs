@@ -10,7 +10,7 @@
 //! tool remove NAME
 //! ```
 //!
-//! The same parser backs the CLI (`ubik-mcp tool add ...`) and the MCP
+//! The same parser backs the CLI (`ubik tool add ...`) and the MCP
 //! meta-tool `tool` (input: `{"command": "add NAME ..."}`).
 
 use crate::config::{ParamDef, ParamFull, ToolDef};
@@ -283,22 +283,22 @@ mod tests {
 
     #[test]
     fn parse_full_add_example() {
-        let line = r#"add jira_search \
-            --description "Search Jira issues with a JQL query" \
-            --param jql "The JQL query" --required jql \
-            --command 'jira issue list --jql "$jql"' \
+        let line = r#"add greet \
+            --description "Greet someone by name" \
+            --param name "Who to greet" --required name \
+            --command 'echo "Hello, $name"' \
             --timeout 120 --env API_URL https://api.example.com"#;
         let tokens = tokenize(line).unwrap();
         let cmd = parse(&tokens).unwrap();
         match cmd {
             ToolCommand::Add { name, def } => {
-                assert_eq!(name, "jira_search");
-                assert_eq!(def.description, "Search Jira issues with a JQL query");
-                assert_eq!(def.command.as_deref(), Some(r#"jira issue list --jql "$jql""#));
+                assert_eq!(name, "greet");
+                assert_eq!(def.description, "Greet someone by name");
+                assert_eq!(def.command.as_deref(), Some(r#"echo "Hello, $name""#));
                 assert_eq!(def.timeout, Some(120));
                 assert_eq!(def.env["API_URL"], "https://api.example.com");
-                assert!(def.params["jql"].required());
-                assert_eq!(def.params["jql"].description(), "The JQL query");
+                assert!(def.params["name"].required());
+                assert_eq!(def.params["name"].description(), "Who to greet");
                 assert!(def.schema.is_none());
             }
             other => panic!("expected Add, got {other:?}"),

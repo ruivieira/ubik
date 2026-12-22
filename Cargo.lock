@@ -134,7 +134,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ubik-mcp"
+name = "ubik"
 version = "0.1.0"
 dependencies = [
  "libc",

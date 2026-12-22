@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_TIMEOUT_SECS: u64 = 60;
 
 pub const CONFIG_HEADER: &str = "\
-# Managed by ubik-mcp.
+# Managed by ubik.
 # Edit by hand, or register tools with the add syntax:
-#   ubik-mcp tool add NAME --description \"...\" --command '...' \
+#   ubik tool add NAME --description \"...\" --command '...' \
 --param p \"desc\" --required p
 # The server rewrites this file whenever tools are registered through it.
 ";
@@ -247,19 +247,19 @@ mod tests {
             tools: BTreeMap::new(),
         };
         config.tools.insert(
-            "jira_search".into(),
+            "greet".into(),
             ToolDef {
-                description: "Search Jira issues".into(),
+                description: "Greet someone by name".into(),
                 script: None,
-                command: Some("jira issue list --jql \"$jql\"".into()),
+                command: Some("echo \"Hello, $name\"".into()),
                 timeout: Some(120),
-                env: [("JIRA_URL".to_string(), "https://jira".into())]
+                env: [("GREETING_PREFIX".to_string(), "Hello".into())]
                     .into_iter()
                     .collect(),
                 params: [(
-                    "jql".to_string(),
+                    "name".to_string(),
                     ParamDef::Full(ParamFull {
-                        description: "The JQL query".into(),
+                        description: "Who to greet".into(),
                         r#type: "string".into(),
                         required: true,
                     }),
@@ -271,9 +271,9 @@ mod tests {
         );
         let text = serde_yaml::to_string(&config).unwrap();
         let back: Config = serde_yaml::from_str(&text).unwrap();
-        assert_eq!(back.tools["jira_search"].command.as_deref(), Some("jira issue list --jql \"$jql\""));
-        assert!(back.tools["jira_search"].params["jql"].required());
-        assert_eq!(back.tools["jira_search"].env["JIRA_URL"], "https://jira");
+        assert_eq!(back.tools["greet"].command.as_deref(), Some("echo \"Hello, $name\""));
+        assert!(back.tools["greet"].params["name"].required());
+        assert_eq!(back.tools["greet"].env["GREETING_PREFIX"], "Hello");
     }
 
     #[test]

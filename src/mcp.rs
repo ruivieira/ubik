@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
-pub const SERVER_NAME: &str = "ubik-mcp";
+pub const SERVER_NAME: &str = "ubik";
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROTOCOL_VERSION: &str = "2024-11-05";
 
@@ -19,14 +19,14 @@ Register or remove tools on this MCP server using the tool-add syntax. \
 The YAML configuration file is updated automatically and the new tool is \
 immediately available to `tools/list`.\n\
 Examples:\n\
-add jira_search --description \"Search Jira issues with a JQL query\" \
---param jql \"The JQL query\" --required jql \
---command 'jira issue list --jql \"$jql\"'\n\
+add greet --description \"Greet someone by name\" \
+--param name \"Who to greet\" --required name \
+--command 'echo \"Hello, $name\"'\n\
 add deploy --description \"Deploy the current branch\" \
 --command '\"$UBIK_CONFIG_DIR/deploy.sh\"' --env ENVIRONMENT staging --timeout 300\n\
 add fetch_data --description \"Fetch structured data\" --param ids \"IDs\" \
 --command 'mycli fetch' --schema '{\"type\":\"object\",\"properties\":{\"ids\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}'\n\
-remove jira_search\n\
+remove greet\n\
 Supported flags: --description, --param NAME DESC, --required NAME, --command, \
 --timeout SECONDS, --env KEY VALUE, --schema JSON.";
 
@@ -41,7 +41,7 @@ impl Registry {
         Ok(Registry { config, path })
     }
 
-    fn cfg_dir(&self) -> PathBuf {
+    pub fn cfg_dir(&self) -> PathBuf {
         self.path
             .parent()
             .map(Path::to_path_buf)
@@ -259,7 +259,7 @@ mod tests {
     use super::*;
 
     fn temp_registry(tag: &str) -> (Registry, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("ubik-mcp-mcp-{}-{}", tag, std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ubik-test-{}-{}", tag, std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tools.yaml");
         (Registry::load(path.clone()).unwrap(), dir)
@@ -279,7 +279,7 @@ mod tests {
         .unwrap();
         let v = parse_response(&resp);
         assert_eq!(v["result"]["protocolVersion"], "2024-11-05");
-        assert_eq!(v["result"]["serverInfo"]["name"], "ubik-mcp");
+        assert_eq!(v["result"]["serverInfo"]["name"], "ubik");
 
         let resp = handle_message(&mut reg, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
             .unwrap();

@@ -237,7 +237,7 @@ mod tests {
 
     fn tmp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(
-            "ubik-mcp-test-{}-{}",
+            "ubik-test-{}-{}",
             tag,
             std::process::id()
         ));
@@ -321,10 +321,10 @@ mod tests {
             tools: BTreeMap::new(),
         };
         let mut args = Map::new();
-        args.insert("greet".into(), Value::String("rui".into()));
+        args.insert("greet".into(), Value::String("world".into()));
         let out = run(&def, "my_tool", &args, &config, &dir);
         assert!(!out.is_error, "{}", out.text);
-        assert_eq!(out.text.trim(), "hi my_tool from rui");
+        assert_eq!(out.text.trim(), "hi my_tool from world");
         std::fs::remove_dir_all(&dir).ok();
     }
 
